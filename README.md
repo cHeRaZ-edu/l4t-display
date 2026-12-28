@@ -39,7 +39,8 @@ l4t-display --conectar Switch
 
 1. `krfb-virtualmonitor` crea el monitor virtual con una clave nueva en cada conexión.
 2. SSH abre un túnel hacia la Switch, así que no hay que abrir puertos en el firewall.
-3. TigerVNC lo muestra en pantalla completa en la Switch.
+3. Un filtro local le pide a `krfb` que pinte el puntero del mouse en la imagen; sin él no se ve en la Switch.
+4. TigerVNC lo muestra en pantalla completa en la Switch.
 
 ## Credenciales
 

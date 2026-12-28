@@ -7,6 +7,7 @@ from pathlib import Path
 from PyQt6.QtCore import QObject, QProcess, QProcessEnvironment, QTimer, pyqtSignal
 
 from . import core
+from .filtro import Filtro
 
 INACTIVA, CONECTANDO, CONECTADA, CERRANDO = "inactiva", "conectando", "conectada", "cerrando"
 
@@ -69,7 +70,7 @@ class Sesion(QObject):
         self.d = dispositivo
         self.estado = INACTIVA
         self.mensaje = ""
-        self.monitor = self.ssh = None
+        self.monitor = self.ssh = self.filtro = None
         self.reloj = QTimer(self, interval=150)
         self.reloj.timeout.connect(self._esperar_monitor)
 
@@ -115,11 +116,15 @@ class Sesion(QObject):
             self.desconectar("El monitor virtual no arrancó a tiempo.")
 
     def _abrir_ssh(self):
+        self.filtro = Filtro(self.puerto, self)
+        puerto_filtro = self.filtro.iniciar()
+        if not puerto_filtro:
+            return self.desconectar("No pude abrir un puerto local para la imagen.")
         # El puerto del lado de la Switch solo existe dentro del túnel.
         puerto_switch = 20000 + core.secrets.randbelow(10000)
         self._poner(CONECTANDO, "Abriendo la pantalla en la Switch…")
         self.ssh = self._proceso(self._leer_ssh, self._fin_ssh)
-        self.ssh.start("ssh", core.ssh_conectar(self.d, self.puerto, puerto_switch))
+        self.ssh.start("ssh", core.ssh_conectar(self.d, puerto_filtro, puerto_switch))
         self.ssh.write(core.script_conectar(self.clave, puerto_switch).encode())
         self.ssh.closeWriteChannel()
 
@@ -168,7 +173,9 @@ class Sesion(QObject):
             for p in (self.ssh, self.monitor):
                 if p:
                     p.deleteLater()
-            self.ssh = self.monitor = None
+            if self.filtro:
+                self.filtro.deleteLater()
+            self.ssh = self.monitor = self.filtro = None
             self._poner(INACTIVA, self.motivo)
 
     def cerrar_ya(self):
