@@ -136,6 +136,7 @@ class Fila(QFrame):
         datos = QLabel(f"{dispositivo.usuario}@{dispositivo.host}  ·  {dispositivo.resolucion}"
                        f"  ·  {'Fluido' if dispositivo.modo == core.FLUIDO else 'Clásico'}"
                        f"{'  ·  Con audio' if dispositivo.audio and dispositivo.modo == core.FLUIDO else ''}")
+        datos.setWordWrap(True)
         self.estado = QLabel()
         self.estado.setWordWrap(True)
         self.estado.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -184,7 +185,7 @@ class Ventana(QWidget):
         super().__init__()
         self.setWindowTitle("L4T Display")
         self.setWindowIcon(QIcon.fromTheme("video-display"))
-        self.resize(560, 320)
+        self.resize(640, 320)
         self.filas = []
 
         self.vacio = QLabel("Todavía no hay dispositivos.\nAgrega tu Switch para usarla como segundo monitor.")
