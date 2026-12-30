@@ -39,7 +39,7 @@ class Pruebas(unittest.TestCase):
 
     def test_scripts_validos(self):
         for script in (core.script_vincular("ssh-ed25519 AAA l4t-display"), core.script_conectar("abc", 20001),
-                       core.script_video()):
+                       core.script_video(), core.script_video(audio=True)):
             subprocess.run(["bash", "-n"], input=script, text=True, check=True)
 
     def test_errores(self):

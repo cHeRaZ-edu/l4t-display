@@ -6,7 +6,7 @@ from pathlib import Path
 
 from PyQt6.QtCore import QObject, QProcess, QProcessEnvironment, QTimer, pyqtSignal
 
-from . import core
+from . import audio, core
 from .filtro import Filtro
 
 INACTIVA, CONECTANDO, CONECTADA, CERRANDO = "inactiva", "conectando", "conectada", "cerrando"
@@ -74,6 +74,7 @@ class SesionBase(QObject):
         self.mensaje = self.motivo = ""
         self.procesos = {}
         self.logs = {}
+        self.restos = {}
         self.limite = QTimer(self, singleShot=True)
         self.limite.timeout.connect(self._tardo)
 
@@ -89,16 +90,20 @@ class SesionBase(QObject):
         p.setProcessEnvironment(entorno)
         if not separar:
             p.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
-        self.procesos[nombre], self.logs[nombre] = p, ""
+        self.procesos[nombre], self.logs[nombre], self.restos[nombre] = p, "", b""
 
         def leer():
             datos = p.readAllStandardError() if separar else p.readAll()
-            self.logs[nombre] = (self.logs[nombre] + bytes(datos).decode(errors="replace"))[-4000:]
-            if self.estado in (CONECTANDO, CONECTADA):
-                self._leyo(nombre)
+            *lineas, self.restos[nombre] = (self.restos[nombre] + bytes(datos)).split(b"\n")
+            for linea in lineas:
+                linea = linea.decode(errors="replace").strip()
+                if self.estado in (CONECTANDO, CONECTADA) and self._linea(nombre, linea):
+                    continue
+                self.logs[nombre] = (self.logs[nombre] + linea + "\n")[-4000:]
 
         def fin(codigo, _estado=None):
             leer()
+            self.logs[nombre] += self.restos[nombre].decode(errors="replace")
             if self.estado == CERRANDO:
                 self._revisar_cierre()
             elif self.estado in (CONECTANDO, CONECTADA) and self.procesos.get(nombre) is p:
@@ -109,6 +114,11 @@ class SesionBase(QObject):
         p.errorOccurred.connect(
             lambda e: e == QProcess.ProcessError.FailedToStart and self.desconectar(f"No pude abrir {p.program()}."))
         return p
+
+    @staticmethod
+    def _arrancar(p, programa, args):
+        # Si la app muere de golpe, sus procesos mueren con ella: nada de audio secuestrado.
+        p.start("setpriv", ["--pdeathsig", "TERM", programa, *args])
 
     def _termino_ssh(self, codigo):
         if self.estado == CONECTADA and codigo == 0:
@@ -137,6 +147,7 @@ class SesionBase(QObject):
         if self.estado in (INACTIVA, CERRANDO):
             return
         self.limite.stop()
+        self._antes_de_cerrar()
         self.motivo = mensaje
         self._poner(CERRANDO, mensaje)
         for p in list(self.procesos.values()):
@@ -158,6 +169,9 @@ class SesionBase(QObject):
         self._limpiar()
         self._poner(INACTIVA, self.motivo)
 
+    def _antes_de_cerrar(self):
+        pass
+
     def _limpiar(self):
         pass
 
@@ -173,16 +187,20 @@ class SesionBase(QObject):
 
 class SesionFluida(SesionBase):
     """Monitor virtual propio + captura en H.264 + mpv en la Switch."""
+    salida = None
     codificador = None  # el que funcionó en esta PC; se recuerda mientras la app esté abierta
 
     def _falta(self):
         if not core.MONITOR.exists() or not shutil.which("gst-launch-1.0"):
             return "Falta instalar el modo fluido. En la carpeta de la app corre: ./instalar.sh"
+        if self.d.audio and not (shutil.which("pactl") and shutil.which("pw-cli")):
+            return "Faltan cosas para el audio. En la carpeta de la app corre: ./instalar.sh"
         return None
 
     def _iniciar(self):
         self.pendientes = list(core.CODIFICADORES)
         self.nodo = None
+        self.salida = audio.Salida(self.d.salida_audio) if self.d.audio else None
         if SesionFluida.codificador:
             self._crear_monitor()
         else:
@@ -191,30 +209,55 @@ class SesionFluida(SesionBase):
     def _probar_codificador(self):
         p = self._preparar("prueba")
         self.logs["prueba"] = ""
-        p.start("gst-launch-1.0", core.prueba_codificador(self.pendientes[0]))
+        self._arrancar(p, "gst-launch-1.0", core.prueba_codificador(self.pendientes[0]))
         QTimer(p, singleShot=True, interval=8000, timeout=p.kill).start()
 
     def _crear_monitor(self):
         ancho, alto = self.d.resolucion.split("x")
-        self._preparar("monitor").start(str(core.MONITOR), [self.d.monitor, ancho, alto])
+        self._arrancar(self._preparar("monitor"), str(core.MONITOR), [self.d.monitor, ancho, alto])
 
-    def _leyo(self, nombre):
-        if nombre == "monitor" and self.nodo is None:
-            for linea in self.logs["monitor"].splitlines(keepends=True):
-                if linea.startswith("NODO ") and linea.endswith("\n"):
-                    self.nodo = int(linea.split()[1])
-                    return self._transmitir()
-        elif nombre == "ssh" and self.estado == CONECTANDO and "IMAGEN\n" in self.logs["ssh"]:
+    def _linea(self, nombre, linea):
+        if nombre == "monitor" and linea.startswith("NODO ") and self.nodo is None:
+            self.nodo = int(linea.split()[1])
+            self._crear_salida() if self.salida else self._transmitir()
+        elif nombre == "ssh" and linea == "IMAGEN" and self.estado == CONECTANDO:
             self.limite.stop()
             self._poner(CONECTADA)
+            if self.d.audio:
+                self.salida.activar()
+        elif nombre == "ssh" and linea.startswith("T "):
+            self.procesos["monitor"].write(linea[2:].encode() + b"\n")
+        else:
+            return False
+        return True
+
+    def _crear_salida(self):
+        p = self._preparar("audio")
+        self._arrancar(p, "pw-cli", [])
+        p.write(self.salida.crear(self.d.monitor))
+        self._esperar_salida(30)
+
+    def _esperar_salida(self, intentos):
+        if self.estado != CONECTANDO:
+            return
+        if self.salida.existe():
+            self._transmitir()
+        elif intentos:
+            QTimer.singleShot(150, lambda: self._esperar_salida(intentos - 1))
+        else:
+            self.desconectar("No pude crear la salida de audio. Quita el audio en Opciones → Editar para seguir sin él.")
+
+    def _antes_de_cerrar(self):
+        if self.salida:
+            self.salida.regresar()
 
     def _transmitir(self):
         self._poner(CONECTANDO, "Abriendo la pantalla en la Switch…")
         captura = self._preparar("captura", separar=True)
         ssh = self._preparar("ssh")
         captura.setStandardOutputProcess(ssh)
-        captura.start("gst-launch-1.0", core.captura(self.nodo, SesionFluida.codificador, self.d.resolucion))
-        ssh.start("ssh", core.ssh_video(self.d))
+        self._arrancar(captura, "gst-launch-1.0", core.captura(self.nodo, SesionFluida.codificador, self.d))
+        self._arrancar(ssh, "ssh", core.ssh_video(self.d))
 
     def _termino(self, nombre, codigo):
         if nombre == "prueba":
@@ -233,6 +276,8 @@ class SesionFluida(SesionBase):
                 self.desconectar("Se cerró el monitor virtual. " + core.explicar(self.logs["monitor"]))
         elif nombre == "ssh":
             self._termino_ssh(codigo)
+        elif nombre == "audio":
+            self.desconectar("Se cerró la salida de audio. " + core.explicar(self.logs["audio"]))
         elif nombre == "captura":
             # Si ssh se cayó primero, la captura muere por eso: que el motivo lo dé ssh.
             QTimer.singleShot(1500, lambda: self.desconectar(
@@ -251,7 +296,7 @@ class SesionClasica(SesionBase):
     def _iniciar(self):
         self.clave = core.clave_temporal()
         self.puerto = core.puerto_libre()
-        self._preparar("monitor").start("krfb-virtualmonitor", [
+        self._arrancar(self._preparar("monitor"), "krfb-virtualmonitor", [
             "--resolution", self.d.resolucion, "--name", self.d.monitor,
             "--password", self.clave, "--port", str(self.puerto),
         ])
@@ -275,14 +320,16 @@ class SesionClasica(SesionBase):
         puerto_switch = 20000 + core.secrets.randbelow(10000)
         self._poner(CONECTANDO, "Abriendo la pantalla en la Switch…")
         ssh = self._preparar("ssh")
-        ssh.start("ssh", core.ssh_conectar(self.d, puerto_filtro, puerto_switch))
+        self._arrancar(ssh, "ssh", core.ssh_conectar(self.d, puerto_filtro, puerto_switch))
         ssh.write(core.script_conectar(self.clave, puerto_switch).encode())
         ssh.closeWriteChannel()
 
-    def _leyo(self, nombre):
-        if nombre == "ssh" and self.estado == CONECTANDO and "VISOR" in self.logs["ssh"].splitlines():
+    def _linea(self, nombre, linea):
+        if nombre == "ssh" and linea == "VISOR" and self.estado == CONECTANDO:
             self.limite.stop()
             self._poner(CONECTADA)
+            return True
+        return False
 
     def _termino(self, nombre, codigo):
         if nombre == "ssh":

@@ -39,8 +39,18 @@ l4t-display --conectar Switch
 
 Se elige en Opciones → Editar.
 
-- **Fluido** (el normal): manda la pantalla como video H.264 a 60 fps. Solo muestra; no recibe toques.
+- **Fluido** (el normal): manda la pantalla como video H.264 a 60 fps, con touch y audio opcional.
 - **Clásico:** VNC con `krfb`, que tiene un tope fijo de 20 fps. Sirve de respaldo. En la Switch, `F8` abre su menú.
+
+## Audio
+
+En Opciones → Editar, activa **Mandar todo el audio de la PC**. Al conectar, la Switch queda como salida principal y lo que ya suena se pasa para allá; al desconectar, regresa a la salida que tenías. Si una app se queda en las bocinas, cámbiala a mano en el volumen de Plasma. El volumen final es el de la Switch.
+
+Con audio, el retraso de la imagen sube un poco, porque van sincronizados.
+
+## Touch
+
+Los toques en la Switch solo llegan a su monitor, nunca a las otras pantallas, y no mueven el mouse. Es de un dedo: tocar, arrastrar y hacer scroll. No hay gestos de dos dedos.
 
 ## Cómo funciona
 
@@ -50,6 +60,8 @@ El modo fluido:
 2. GStreamer lo captura de PipeWire y lo codifica. Usa NVENC, VA-API o x264, el primero que funcione.
 3. SSH lleva el video cifrado a la Switch, sin abrir puertos en el firewall.
 4. `mpv` lo muestra. `fluido.lua` guarda unos cuadros para tapar los brincos del WiFi y acelera un poco si se atrasa.
+5. Los toques regresan por la misma conexión, y `l4t-display-monitor` los pone en KWin dentro de los límites de su monitor.
+6. El audio sale de una salida virtual que existe solo mientras hay conexión. Viaja en Opus junto con el video.
 
 El modo clásico usa `krfb-virtualmonitor`, un túnel SSH y TigerVNC. Un filtro local le pide a `krfb` que pinte el puntero en la imagen.
 
@@ -65,4 +77,4 @@ El modo clásico usa `krfb-virtualmonitor`, un túnel SSH y TigerVNC. Un filtro 
 python3 -m unittest discover tests
 ```
 
-`nativo/zkde-screencast-unstable-v1.xml` viene de plasma-wayland-protocols (KDE, LGPL-2.1-or-later).
+`zkde-screencast-unstable-v1.xml` y `fake-input.xml` (en `nativo/`) vienen de plasma-wayland-protocols (KDE, LGPL-2.1-or-later). `xdg-output-unstable-v1.xml` viene de wayland-protocols (MIT).

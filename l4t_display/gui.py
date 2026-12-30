@@ -1,7 +1,7 @@
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QFont, QIcon
 from PyQt6.QtWidgets import (
-    QComboBox, QDialog, QDialogButtonBox, QFormLayout, QFrame, QHBoxLayout, QLabel, QLineEdit,
+    QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QFrame, QHBoxLayout, QLabel, QLineEdit,
     QMenu, QMessageBox, QPushButton, QScrollArea, QToolButton, QVBoxLayout, QWidget,
 )
 
@@ -34,6 +34,10 @@ class DialogoDispositivo(QDialog):
         self.modo.addItem("Fluido: video a 60 fps", core.FLUIDO)
         self.modo.addItem("Clásico: VNC, hasta 20 fps", core.CLASICO)
         self.modo.setCurrentIndex(max(0, self.modo.findData(d.modo)))
+        self.audio = QCheckBox("Mandar todo el audio de la PC")
+        self.audio.setChecked(d.audio)
+        self.modo.currentIndexChanged.connect(self._segun_modo)
+        self._segun_modo()
 
         nota = QLabel("La contraseña se usa una sola vez para dejar una llave SSH en la Switch. No se guarda.")
         nota.setWordWrap(True)
@@ -48,6 +52,7 @@ class DialogoDispositivo(QDialog):
         forma.addRow("Contraseña", self.clave)
         forma.addRow("Resolución", self.resolucion)
         forma.addRow("Modo", self.modo)
+        forma.addRow("Audio", self.audio)
 
         self.botones = QDialogButtonBox()
         self.ok = self.botones.addButton("Guardar" if dispositivo else "Vincular",
@@ -62,6 +67,11 @@ class DialogoDispositivo(QDialog):
         caja.addWidget(self.aviso)
         caja.addWidget(self.botones)
 
+    def _segun_modo(self):
+        fluido = self.modo.currentData() == core.FLUIDO
+        self.audio.setEnabled(fluido)
+        self.audio.setToolTip("" if fluido else "Solo funciona en modo Fluido.")
+
     def avisar(self, texto):
         self.aviso.setText(texto)
         self.aviso.setVisible(bool(texto))
@@ -69,7 +79,7 @@ class DialogoDispositivo(QDialog):
     def aceptar(self):
         d = core.Dispositivo(self.nombre.text().strip(), self.host.text().strip(),
                              self.usuario.text().strip(), self.resolucion.currentText().strip(),
-                             self.modo.currentData())
+                             self.modo.currentData(), self.audio.isChecked())
         error = d.error()
         if not error and d.nombre in self.usados:
             error = "Ya tienes un dispositivo con ese nombre."
@@ -124,7 +134,8 @@ class Fila(QFrame):
         letra.setBold(True)
         nombre.setFont(letra)
         datos = QLabel(f"{dispositivo.usuario}@{dispositivo.host}  ·  {dispositivo.resolucion}"
-                       f"  ·  {'Fluido' if dispositivo.modo == core.FLUIDO else 'Clásico'}")
+                       f"  ·  {'Fluido' if dispositivo.modo == core.FLUIDO else 'Clásico'}"
+                       f"{'  ·  Con audio' if dispositivo.audio and dispositivo.modo == core.FLUIDO else ''}")
         self.estado = QLabel()
         self.estado.setWordWrap(True)
         self.estado.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)

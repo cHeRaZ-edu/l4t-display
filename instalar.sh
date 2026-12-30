@@ -5,8 +5,8 @@ cd "$(dirname "$(readlink -f "$0")")"
 AQUI=$PWD
 
 sudo pacman -S --needed krfb python-pyqt6 openssh \
-    gstreamer gst-plugin-pipewire gst-plugins-base gst-plugins-bad gst-plugins-ugly gst-plugin-va \
-    gcc pkgconf wayland kservice
+    gstreamer gst-plugin-pipewire gst-plugins-base gst-plugins-good gst-plugins-bad gst-plugins-ugly gst-plugin-va \
+    gcc pkgconf wayland kservice libpulse pipewire pipewire-pulse
 
 mkdir -p ~/.local/bin ~/.local/share/applications
 cat > ~/.local/bin/l4t-display <<FIN
@@ -34,7 +34,7 @@ Type=Application
 Name=L4T Display (monitor virtual)
 Exec=$(readlink -f ~/.local/bin/l4t-display-monitor)
 NoDisplay=true
-X-KDE-Wayland-Interfaces=zkde_screencast_unstable_v1
+X-KDE-Wayland-Interfaces=zkde_screencast_unstable_v1,org_kde_kwin_fake_input
 FIN
 kbuildsycoca6 >/dev/null 2>&1 || true
 

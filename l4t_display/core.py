@@ -34,6 +34,7 @@ class Dispositivo:
     usuario: str
     resolucion: str = "1280x720"
     modo: str = FLUIDO
+    audio: bool = False
 
     def error(self):
         """Regresa qué dato está mal, o None si todo está bien."""
@@ -50,6 +51,10 @@ class Dispositivo:
         if self.modo not in (FLUIDO, CLASICO):
             return "Ese modo no existe."
         return None
+
+    @property
+    def salida_audio(self):
+        return f"l4t-display-{self.monitor}"
 
     @property
     def monitor(self):
@@ -148,7 +153,7 @@ def ssh_video(d):
         "-o", "BatchMode=yes",
         "-o", "IdentitiesOnly=yes",
         "-i", str(LLAVE),
-        "-l", d.usuario, "--", d.host, "bash -c " + shlex.quote(script_video()),
+        "-l", d.usuario, "--", d.host, "bash -c " + shlex.quote(script_video(d.audio)),
     ]
 
 
@@ -157,22 +162,29 @@ def prueba_codificador(codificador):
             "!", *codificador, "!", "h264parse", "!", "fakesink"]
 
 
-def captura(nodo, codificador, resolucion):
+def captura(nodo, codificador, d):
     """Del nodo de PipeWire a H.264 a 60 fps parejos, por stdout.
 
     KWin solo manda cuadros cuando algo cambia y sus marcas de tiempo no siempre
     sirven. Por eso son dos cadenas: una deja el último cuadro y la otra lo toma
     60 veces por segundo con su propio reloj.
     """
-    ancho, alto = resolucion.split("x")
+    ancho, alto = d.resolucion.split("x")
     sin_limite = 2**64 - 1  # si no, pone la pantalla en negro cuando nada se mueve
+    audio = [] if not d.audio else [
+        "pulsesrc", f"device={d.salida_audio}.monitor", f"client-name={d.salida_audio}",
+        "buffer-time=60000", "latency-time=10000", "provide-clock=false",
+        "!", "audio/x-raw,rate=48000,channels=2", "!", "queue", "!", "audioconvert",
+        "!", "opusenc", "bitrate=160000", "frame-size=10", "!", "queue", "!", "mux.",
+    ]
     return ["-q",
             "intervideosrc", "channel=l4t", f"timeout={sin_limite}",
             "!", f"video/x-raw,width={ancho},height={alto},framerate=60/1",
             "!", "queue", "max-size-buffers=2", "leaky=downstream",
             "!", "videoconvert", "n-threads=2", "!", "video/x-raw,format=NV12",
-            "!", *codificador, "!", "h264parse", "!", "mpegtsmux", "!", "fdsink", "fd=1", "sync=false",
-            "pipewiresrc", f"path={int(nodo)}", "!", "video/x-raw", "!", "intervideosink", "channel=l4t", "sync=false"]
+            "!", *codificador, "!", "h264parse", "!", "queue", "!", "mpegtsmux", "name=mux", "!", "fdsink", "fd=1", "sync=false",
+            "pipewiresrc", f"path={int(nodo)}", "!", "video/x-raw", "!", "intervideosink", "channel=l4t", "sync=false",
+            *audio]
 
 
 def script_vincular(publica):
@@ -211,14 +223,16 @@ trap 'rm -rf "$DIR"; [ -n "$INHIBIR" ] && kill -- "-$INHIBIR" 2>/dev/null' EXIT
 """
 
 
-def script_video():
+def script_video(audio=False):
+    sonido = "--audio-buffer=0.05" if audio else "--no-audio"
     lua = Path(__file__).with_name("fluido.lua").read_text()
     return r"""command -v mpv >/dev/null || { echo FALTA_MPV; exit 3; }
 """ + ESCRITORIO + r"""cat > "$DIR/fluido.lua" <<"FIN_LUA"
 """ + lua + r"""FIN_LUA
+export PULSE_LATENCY_MSEC=40
 printf "q quit\nESC quit\ni script-binding stats/display-stats-toggle\n" > "$DIR/teclas"
-mpv --no-config --fs --no-audio --no-osc --osd-level=0 --cursor-autohide=always --really-quiet \
-  --title="L4T Display" --no-input-default-bindings --input-conf="$DIR/teclas" --script="$DIR/fluido.lua" \
+mpv --no-config --fs """ + sonido + r""" --no-osc --osd-level=0 --cursor-autohide=always --really-quiet \
+  --title="L4T Display" --no-window-dragging --no-input-default-bindings --input-conf="$DIR/teclas" --script="$DIR/fluido.lua" \
   --vd=h264_nvv4l2dec --vd-lavc-threads=1 --video-latency-hacks=yes --cache=yes --cache-pause=no --demuxer-max-back-bytes=0 --demuxer-seekable-cache=no \
   --demuxer-lavf-format=mpegts --demuxer-lavf-analyzeduration=0.1 --demuxer-lavf-probesize=65536 -
 """
