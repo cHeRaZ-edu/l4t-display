@@ -30,6 +30,11 @@ class DialogoDispositivo(QDialog):
         self.resolucion.addItems(core.RESOLUCIONES)
         self.resolucion.setCurrentText(d.resolucion)
 
+        self.modo = QComboBox()
+        self.modo.addItem("Fluido: video a 60 fps", core.FLUIDO)
+        self.modo.addItem("Clásico: VNC, hasta 20 fps", core.CLASICO)
+        self.modo.setCurrentIndex(max(0, self.modo.findData(d.modo)))
+
         nota = QLabel("La contraseña se usa una sola vez para dejar una llave SSH en la Switch. No se guarda.")
         nota.setWordWrap(True)
         self.aviso = QLabel()
@@ -42,6 +47,7 @@ class DialogoDispositivo(QDialog):
         forma.addRow("Usuario", self.usuario)
         forma.addRow("Contraseña", self.clave)
         forma.addRow("Resolución", self.resolucion)
+        forma.addRow("Modo", self.modo)
 
         self.botones = QDialogButtonBox()
         self.ok = self.botones.addButton("Guardar" if dispositivo else "Vincular",
@@ -62,7 +68,8 @@ class DialogoDispositivo(QDialog):
 
     def aceptar(self):
         d = core.Dispositivo(self.nombre.text().strip(), self.host.text().strip(),
-                             self.usuario.text().strip(), self.resolucion.currentText().strip())
+                             self.usuario.text().strip(), self.resolucion.currentText().strip(),
+                             self.modo.currentData())
         error = d.error()
         if not error and d.nombre in self.usados:
             error = "Ya tienes un dispositivo con ese nombre."
@@ -116,7 +123,8 @@ class Fila(QFrame):
         letra.setPointSizeF(letra.pointSizeF() * 1.25)
         letra.setBold(True)
         nombre.setFont(letra)
-        datos = QLabel(f"{dispositivo.usuario}@{dispositivo.host}  ·  {dispositivo.resolucion}")
+        datos = QLabel(f"{dispositivo.usuario}@{dispositivo.host}  ·  {dispositivo.resolucion}"
+                       f"  ·  {'Fluido' if dispositivo.modo == core.FLUIDO else 'Clásico'}")
         self.estado = QLabel()
         self.estado.setWordWrap(True)
         self.estado.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)

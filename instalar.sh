@@ -4,7 +4,9 @@ set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 AQUI=$PWD
 
-sudo pacman -S --needed krfb python-pyqt6 openssh
+sudo pacman -S --needed krfb python-pyqt6 openssh \
+    gstreamer gst-plugin-pipewire gst-plugins-base gst-plugins-bad gst-plugins-ugly gst-plugin-va \
+    gcc pkgconf wayland kservice
 
 mkdir -p ~/.local/bin ~/.local/share/applications
 cat > ~/.local/bin/l4t-display <<FIN
@@ -23,5 +25,17 @@ Exec="$HOME/.local/bin/l4t-display"
 Icon=video-display
 Categories=Utility;
 FIN
+
+# El monitor virtual del modo fluido. KWin solo le da permiso al ejecutable que diga este .desktop.
+./nativo/compilar.sh ~/.local/bin
+cat > ~/.local/share/applications/l4t-display-monitor.desktop <<FIN
+[Desktop Entry]
+Type=Application
+Name=L4T Display (monitor virtual)
+Exec=$(readlink -f ~/.local/bin/l4t-display-monitor)
+NoDisplay=true
+X-KDE-Wayland-Interfaces=zkde_screencast_unstable_v1
+FIN
+kbuildsycoca6 >/dev/null 2>&1 || true
 
 echo "Listo. Búscala en el menú como L4T Display, o corre ~/.local/bin/l4t-display"

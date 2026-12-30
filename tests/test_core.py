@@ -13,7 +13,8 @@ class Pruebas(unittest.TestCase):
     def test_datos(self):
         self.assertIsNone(core.Dispositivo("Switch", "192.168.1.50", "edu").error())
         for malo in (("", "1.1.1.1", "edu"), ("S", "-oProxyCommand=x", "edu"), ("S", "", "edu"),
-                     ("S", "1.1.1.1", "-x"), ("S", "1.1.1.1", "edu", "grande")):
+                     ("S", "1.1.1.1", "-x"), ("S", "1.1.1.1", "edu", "grande"),
+                     ("S", "1.1.1.1", "edu", "1281x720"), ("S", "1.1.1.1", "edu", "1280x720", "otro")):
             self.assertIsNotNone(core.Dispositivo(*malo).error(), malo)
 
     def test_guardar_y_cargar(self):
@@ -24,6 +25,10 @@ class Pruebas(unittest.TestCase):
             core.guardar(lista)
             self.assertEqual(core.cargar(), lista)
 
+    def test_config_sin_modo_queda_en_fluido(self):
+        d = core.Dispositivo(**{"nombre": "S", "host": "1.1.1.1", "usuario": "edu", "resolucion": "1280x720"})
+        self.assertEqual(d.modo, core.FLUIDO)
+
     def test_escuchando(self):
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
@@ -33,7 +38,8 @@ class Pruebas(unittest.TestCase):
             self.assertTrue(core.escuchando(puerto))
 
     def test_scripts_validos(self):
-        for script in (core.script_vincular("ssh-ed25519 AAA l4t-display"), core.script_conectar("abc", 20001)):
+        for script in (core.script_vincular("ssh-ed25519 AAA l4t-display"), core.script_conectar("abc", 20001),
+                       core.script_video()):
             subprocess.run(["bash", "-n"], input=script, text=True, check=True)
 
     def test_errores(self):

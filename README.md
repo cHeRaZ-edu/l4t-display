@@ -5,10 +5,10 @@ Usa una Nintendo Switch con Linux (L4T) como segundo monitor de tu PC, por WiFi.
 ## Qué necesitas
 
 - **PC:** CachyOS o Arch con KDE Plasma en Wayland.
-- **Switch:** Linux con el escritorio abierto, SSH encendido y el visor instalado:
+- **Switch:** Linux con el escritorio abierto, SSH encendido y los visores instalados:
 
   ```bash
-  sudo apt install openssh-server tigervnc-viewer
+  sudo apt install openssh-server mpv tigervnc-viewer
   sudo systemctl enable --now ssh
   ```
 
@@ -27,7 +27,7 @@ No muevas la carpeta después. Si la mueves, corre `instalar.sh` otra vez.
 3. Dale a **Conectar**.
 4. Acomoda el monitor en Preferencias del sistema → Pantalla.
 
-Para salir, dale a **Desconectar**, o en la Switch abre el menú con `F8`. Si cierras la app, también se quita el monitor.
+Para salir, dale a **Desconectar** en la PC. Si cierras la app, también se quita el monitor.
 
 Para conectar directo desde un atajo:
 
@@ -35,12 +35,23 @@ Para conectar directo desde un atajo:
 l4t-display --conectar Switch
 ```
 
+## Modos
+
+Se elige en Opciones → Editar.
+
+- **Fluido** (el normal): manda la pantalla como video H.264 a 60 fps. Solo muestra; no recibe toques.
+- **Clásico:** VNC con `krfb`, que tiene un tope fijo de 20 fps. Sirve de respaldo. En la Switch, `F8` abre su menú.
+
 ## Cómo funciona
 
-1. `krfb-virtualmonitor` crea el monitor virtual con una clave nueva en cada conexión.
-2. SSH abre un túnel hacia la Switch, así que no hay que abrir puertos en el firewall.
-3. Un filtro local le pide a `krfb` que pinte el puntero del mouse en la imagen; sin él no se ve en la Switch.
-4. TigerVNC lo muestra en pantalla completa en la Switch.
+El modo fluido:
+
+1. `l4t-display-monitor` le pide a KWin un monitor virtual con el cursor incluido.
+2. GStreamer lo captura de PipeWire y lo codifica. Usa NVENC, VA-API o x264, el primero que funcione.
+3. SSH lleva el video cifrado a la Switch, sin abrir puertos en el firewall.
+4. `mpv` lo muestra. `fluido.lua` guarda unos cuadros para tapar los brincos del WiFi y acelera un poco si se atrasa.
+
+El modo clásico usa `krfb-virtualmonitor`, un túnel SSH y TigerVNC. Un filtro local le pide a `krfb` que pinte el puntero en la imagen.
 
 ## Credenciales
 
@@ -53,3 +64,5 @@ l4t-display --conectar Switch
 ```bash
 python3 -m unittest discover tests
 ```
+
+`nativo/zkde-screencast-unstable-v1.xml` viene de plasma-wayland-protocols (KDE, LGPL-2.1-or-later).
